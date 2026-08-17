@@ -1,0 +1,143 @@
+Among Us Accessibility Mod — Changelog
+Changes since the build shared on 2026-06-02. (Dated 2026-06-05.)
+
+Design principle throughout: PRESERVE THE EXPERIENCE for a blind player. Rather than
+auto-completing things, each feature is made genuinely playable by ear — navigation
+keys, panned/pitched audio cues, spoken state, and manual confirmation — so the
+gameplay and the alibi value of visual tasks are kept intact.
+
+A note on the code: GameLibs (compile target) and the live game runtime expose many
+of the same members as fields vs. properties, so most game state is read/written via
+reflection (property-first, then field) to work across both. il2cpp List<>/arrays are
+enumerated by reflected Count/get_Item (they don't implement .NET IEnumerable).
+
+
+=====================================================================
+NEW KEYS
+=====================================================================
+  H  — Status read-out (your colour, role, alive/dead, room, tasks done,
+       players alive, kill cooldown).
+  B  — Impostor: open/close the sabotage map and trigger sabotages by ear.
+       Crewmate: read out your remaining tasks and where to do them.
+  M  — In-game pause menu (Resume / Leave game).
+  (Existing: arrows = navigate, Enter = activate, Tab = scan/various,
+   T = nearest task, U = body, P = players in room, Y = locate task/sabotage,
+   C = chat.)
+
+
+=====================================================================
+INTERACTIVE TASK MINIGAMES (now playable by ear)
+=====================================================================
+Previously most minigames auto-completed. Each of these now opens the REAL in-game
+minigame (so visual tasks still broadcast their animation to other players) and is
+driven by the blind player:
+
+  - Prime Shields ...... arrows navigate, Space toggles, Enter "prime all",
+                         Tab = how many are off (colour-read on/off).
+  - Clear Asteroids .... Space fires at the nearest asteroid (auto-aim), Tab = count.
+  - Unlock Manifolds ... number keys / Space press the buttons in order.
+  - Empty Garbage ...... hold Down/Space to pull the lever (the lever reads the raw
+                         mouse, so it's driven with a synthetic on-handle mouse drag).
+  - Submit Scan / Medbay hold to scan; audio sweep rises with progress, callouts at
+                         25/50/75/100%. The scan still networks to other players.
+  - Fix Wiring ......... navigable two columns (wires / nodes); each speaks its colour
+                         and connected state; Enter picks up a wire then connects it,
+                         Space auto-connects the next, Tab = progress. (Matched by
+                         colour; multi-panel handled.)
+  - Swipe Card ......... HOLD to swipe; a tone steps across the stereo field and rises
+                         in pitch, ending in a two-note click. Release too early = a
+                         failed swipe (recoverable). Enter = instant swipe.
+  - Start Reactor ...... Simon Says: each button has a fixed pitch + stereo pan, so the
+                         shown sequence is a melody; echo it on the number keys, Space
+                         replays, arrows preview the tone-to-number mapping on demand.
+  - Inspect Sample ..... starts the analysis, waits, announces the anomalous sample,
+                         then navigate the samples and select.
+  - Align Engine Output  homing tone toward alignment; you home by ear, an auto-lock
+                         handles the final sub-degree precision that's invisible by ear.
+  - Stabilize Steering . by-ear 2D homing to centre with a hot/cold tone.
+  - Divert Power ....... drive the slider to the target system (rising tone), then the
+                         accept switch at the destination (both consoles).
+  - Fuel Engines ....... hold to pump at each stage (Storage + both engines).
+  - Chart Course ....... ACTIVE steering: the course heading is announced; hold the
+                         arrow that matches it to advance the ship along the path.
+  - Clean O2 Filter .... hold to pull each leaf; leaves are panned by their real
+                         position; release early = it slips back.
+  - Clean Vents ........ open the vent, then hold to scrub each dirt patch (panned).
+  - Calibrate Distributor timed: an approach tone plus a bright in-zone "ping" tell you
+                         when to press to lock each dial. Difficulty kept intentionally
+                         (a mistimed press resets the dial, as in the real task).
+
+
+=====================================================================
+SABOTAGE FIXES (accessible)
+=====================================================================
+  - Fix Lights ......... navigate the switches (each reads correct/wrong by colour),
+                         Space flips one, Enter flips all the wrong ones, Tab = count.
+  - Fix Oxygen ......... reads the keypad code aloud digit-by-digit; enter it on the
+                         number keys, Backspace clears, Enter submits (both consoles).
+  - Reactor ............ the handprint hold, by ear.
+  - Communications ..... tune the frequency by ear (homing tone toward the signal).
+
+
+=====================================================================
+SABOTAGE MAP & TASK LIST (B key)
+=====================================================================
+  - Impostors can now OPEN and navigate the sabotage map from anywhere and trigger a
+    sabotage (the on-screen sabotage button required a mouse before). Arrows choose a
+    target, Enter triggers it.
+  - Crewmates pressing B instead hear their remaining tasks and the room for each.
+  - Fixed the pre-existing map navigation, which silently never worked because it read
+    il2cpp members via GetField when they are properties at runtime (returned null).
+
+
+=====================================================================
+IN-GAME ANNOUNCEMENTS
+=====================================================================
+  - Role announcement at game start now names your specific role (Engineer, Scientist,
+    Shapeshifter, etc.) and lists your fellow impostors when you're an impostor.
+  - Kill / ability cues: "Kill ready" plus a directional beep toward a killable target;
+    "Ability ready" when a role ability comes off cooldown.
+  - Chat messages are spoken as "{name} said, {message}" instead of bare text.
+
+
+=====================================================================
+WITNESS ANNOUNCEMENTS (new)
+=====================================================================
+Announces critical events ONLY when a sighted player could actually see them — within
+your current light radius and not through a wall, using the game's own light-radius
+calculation (so it correctly shrinks during a Lights sabotage and is wider for
+impostors). This keeps information fair: you only learn what you could have seen.
+
+  - "{colour} killed {colour} in {room}"  (and "{colour} killed you").
+  - "{colour} vented in {room}".
+  - VISUAL tasks only: "{colour} cleared asteroids", "did the medbay scan", etc., so a
+    blind player can vouch for someone they watched. Fires only when Visual Tasks is
+    enabled and the player is in sight. (Visual tasks can't be faked, so it's reliable;
+    non-visual tasks are never announced, matching what a bystander could see.)
+
+
+=====================================================================
+END-GAME SCREEN (new)
+=====================================================================
+The post-game screen was mouse-only and read nothing. It now:
+  - Announces the result, the win reason ("Crewmates won by completing all tasks",
+    "Impostors won by killing the crew", etc.), and the XP/level + beans earned.
+  - Lets you arrow through the buttons (Continue / Play Again / Leave game) and activate
+    with Enter — across both the result screen and the rewards/"Game Complete" screen.
+
+
+=====================================================================
+IN-GAME PAUSE MENU (new — M key)
+=====================================================================
+Among Us has no keyboard pause menu and the in-game settings cog has no "leave game"
+option, so M opens a small accessible menu: Resume / Leave game. Resume is first so an
+accidental Enter is harmless.
+
+
+=====================================================================
+FIXES
+=====================================================================
+  - Fixed a build break (a reference to an undefined diagnostic field, and an abandoned
+    colour-chip stub) so the project compiles cleanly again.
+  - Hardened reflection across the GameLibs-vs-runtime field/property differences in
+    several places (e.g. the map overlay, player data, sabotage systems).
