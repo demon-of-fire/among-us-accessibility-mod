@@ -1,4 +1,16 @@
 Among Us Accessibility Mod — Changelog
+
+=====================================================================
+v1.1.0 (2026-08-20) — Folder package install
+=====================================================================
+  - New release package: BepInEx 6.0.0-be.785 (IL2CPP x64) is now bundled
+    with the mod pre-installed, so installing is just: copy the contents
+    of the AmongUsAccessibilityMod folder into your Among Us folder,
+    launch once, relaunch, done.
+  - The standalone plugin DLL (Among.Us.Accessibility.Mod.dll) is still
+    published for players who already run BepInEx 6.
+  - No gameplay or accessibility changes in this release.
+
 Changes since the build shared on 2026-06-02. (Dated 2026-06-05.)
 
 Design principle throughout: PRESERVE THE EXPERIENCE for a blind player. Rather than
