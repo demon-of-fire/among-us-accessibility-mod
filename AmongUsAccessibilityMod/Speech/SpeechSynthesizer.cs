@@ -128,13 +128,51 @@ public static class SpeechSynthesizer {
         logger.LogInfo($"Tolk initialized. Detected screen reader: {detectedReader}");
     }
 
-    // Speaks text using the initialized screen reader
+    // Ring buffer of everything spoken, so the player can re-hear past announcements
+    // (Ctrl+, / Ctrl+. = previous / next). Recorded only when the screen reader
+    // actually accepted the text.
+    private static readonly List<string> history = new List<string>();
+    private const int MaxHistory = 50;
+    private static int cursor;
+
+    private static void RecordHistory(string text) {
+        if (history.Count == 0 || history[history.Count - 1] != text) {
+            history.Add(text);
+            if (history.Count > MaxHistory) history.RemoveAt(0);
+        }
+        cursor = history.Count;   // browsing starts from the most recent item
+    }
+
+    // Re-speaks the previous/next recorded announcement (Ctrl+, / Ctrl+.).
+    private static void ReSpeak(int direction) {
+        if (history.Count == 0) return;
+        cursor = Mathf.Clamp(cursor + direction, 0, history.Count - 1);
+        Tolk_Output?.Invoke(history[cursor], true);
+    }
+
+    public static void SpeakPrevious() => ReSpeak(-1);
+    public static void SpeakNext() => ReSpeak(1);
+
+    // Speaks text using the initialized screen reader. Suppressed while the player has
+    // temporarily muted announcements (AccessibilityOptions.IsMuted).
     public static void SpeakText(string text, bool interrupt = false) {
         if (string.IsNullOrEmpty(text)) return;
+        if (AccessibilityOptions.IsMuted) return;
 
         if (Tolk_Output != null) {
             bool result = Tolk_Output(text, interrupt);
             logger.LogInfo($"Speech output: {text} (success: {result})");
+            if (result) RecordHistory(text);
+        }
+    }
+
+    // Bypasses the temporary mute — used only for the mute toggle's own confirmation.
+    public static void SpeakUnmuted(string text) {
+        if (string.IsNullOrEmpty(text)) return;
+        if (Tolk_Output != null) {
+            bool result = Tolk_Output(text, true);
+            logger.LogInfo($"Speech output: {text} (success: {result})");
+            if (result) RecordHistory(text);
         }
     }
 

@@ -6,8 +6,7 @@
         <RootNamespace>AmongUsAccessibilityMod</RootNamespace>
 
         <AssemblyName>Among Us Accessibility Mod</AssemblyName>
-        <VersionPrefix>1.0.0</VersionPrefix>
-        <VersionSuffix>dev</VersionSuffix>
+<VersionPrefix>1.1.0</VersionPrefix>
         <AssemblyTitle>Among Us Accessibility Mod</AssemblyTitle>
         <Product>Among Us Accessibility Mod</Product>
         <PackageId>AmongUsAccessibilityMod</PackageId>

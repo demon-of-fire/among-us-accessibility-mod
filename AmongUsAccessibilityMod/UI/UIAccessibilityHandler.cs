@@ -396,18 +396,17 @@ public class UIAccessibilityHandler {
 
             var parts = new List<string>();
 
-            // Use reflection for TargetPlayerId — direct field access can throw a wrapped
-            // IL2CPP exception that the outer catch swallows, losing the player name.
-            object rawId = GetMemberValue(playerVoteArea, "TargetPlayerId")
-                ?? GetMemberValue(playerVoteArea, "targetPlayerId");
-            if (rawId == null) {
-                try { rawId = (object)playerVoteArea.TargetPlayerId; } catch { }
-            }
-            string playerIdStr = rawId?.ToString() ?? "";
+            // Use reflection for TargetPlayerId — the member is a field in some game
+            // builds and a property in others. A direct access compiles to a getter call
+            // that can fail to resolve at JIT time, which a try/catch inside this method
+            // cannot catch, so reflection (property-first, then field) only.
+            string playerIdStr = (GetMemberValue(playerVoteArea, "TargetPlayerId")
+                ?? GetMemberValue(playerVoteArea, "targetPlayerId"))?.ToString() ?? "";
 
             foreach (var player in UnityEngine.Object.FindObjectsOfType<PlayerControl>()) {
                 try {
-                    if (player != null && !string.IsNullOrEmpty(playerIdStr) && player.PlayerId.ToString() == playerIdStr) {
+                    string candidateId = GetMemberValue(player, "PlayerId")?.ToString() ?? "";
+                    if (player != null && !string.IsNullOrEmpty(playerIdStr) && candidateId == playerIdStr) {
                         string description = GameplayAccessibilityHandler.DescribePlayer(player);
                         string status = GameplayAccessibilityHandler.IsPlayerDead(player) ? "dead" : "alive";
                         AddSpeechPart(parts, description);
@@ -435,7 +434,8 @@ public class UIAccessibilityHandler {
                 string targetDescription = voteTarget;
                 if (byte.TryParse(voteTarget, out byte targetId)) {
                     foreach (var p in UnityEngine.Object.FindObjectsOfType<PlayerControl>()) {
-                        if (p != null && p.PlayerId == targetId) {
+                        object pId = GetMemberValue(p, "PlayerId");
+                        if (p != null && pId != null && Convert.ToInt32(pId) == targetId) {
                             string name = GameplayAccessibilityHandler.GetPlayerName(p);
                             if (!string.IsNullOrWhiteSpace(name))
                                 targetDescription = name;

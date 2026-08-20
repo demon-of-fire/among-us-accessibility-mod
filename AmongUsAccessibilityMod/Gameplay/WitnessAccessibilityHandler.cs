@@ -112,6 +112,7 @@ public static class WitnessAccessibilityHandler {
         try {
             if (killer == null || victim == null) return;
             if (!InActivePlay()) return;
+            if (!AccessibilityOptions.WitnessAnnouncements.Value) return;
 
             // You always perceive a kill you're part of (a sighted player would see the animation).
             if (killer.AmOwner) {                             // you did it; you know
@@ -145,6 +146,7 @@ public static class WitnessAccessibilityHandler {
         try {
             if (vent == null || player == null) return;
             if (!InActivePlay()) return;
+            if (!AccessibilityOptions.WitnessAnnouncements.Value) return;
             if (player.AmOwner) {                              // you're venting; you know
                 if (AnnounceOwnActions) {
                     string r = RoomAt(player.GetTruePosition());
@@ -185,6 +187,7 @@ public static class WitnessAccessibilityHandler {
     public static void OnTaskCompleted(PlayerControl player, uint taskId) {
         try {
             if (player == null || !InActivePlay()) return;
+            if (!AccessibilityOptions.WitnessAnnouncements.Value) return;
 
             object task = FindTaskById(player, taskId);
             if (task == null) return;

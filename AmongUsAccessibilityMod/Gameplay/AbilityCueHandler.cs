@@ -26,6 +26,11 @@ public class AbilityCueHandler {
     // not every frame it stays available.
     private bool wasKillable;
     private bool wasAbilityReady;
+    private int lastKillCeil = -1;
+
+    // Cooldown milestones announced as the kill timer counts down, so a blind
+    // Impostor can anticipate the kill button without staring at the HUD.
+    private static readonly int[] killMilestones = { 15, 10, 5, 3 };
 
     public AbilityCueHandler(ManualLogSource log) {
         this.log = log;
@@ -57,6 +62,7 @@ public class AbilityCueHandler {
         if (me == null || !LocalCanKill(me)) {
             wasKillReady = false;
             wasKillable = false;
+            lastKillCeil = -1;
             return;
         }
 
@@ -69,6 +75,22 @@ public class AbilityCueHandler {
             SpeechSynthesizer.SpeakText("Kill ready");
         }
         wasKillReady = ready;
+
+        // Countdown milestones while the timer is running down (not while ready).
+        if (!ready && AccessibilityOptions.KillCooldownCallouts.Value) {
+            int ceil = Mathf.CeilToInt(timer);
+            if (ceil != lastKillCeil) {
+                foreach (int milestone in killMilestones) {
+                    if (ceil <= milestone && lastKillCeil > milestone) {
+                        SpeechSynthesizer.SpeakText($"Kill in {milestone} seconds");
+                        break;
+                    }
+                }
+                lastKillCeil = ceil;
+            }
+        } else {
+            lastKillCeil = Mathf.CeilToInt(timer);
+        }
 
         // Bonus: when ready AND a valid victim is in range, beep toward them.
         object target = null;

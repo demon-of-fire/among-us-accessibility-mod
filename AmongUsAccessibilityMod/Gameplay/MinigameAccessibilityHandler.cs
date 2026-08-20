@@ -160,6 +160,8 @@ public sealed class MinigameAccessibilityHandler {
             case "KeypadGame": return new KeypadDriver();
             case "ReactorMinigame": return new ReactorDriver();
             case "TuneRadioMinigame": return new CommsDriver();
+            case "VitalsMinigame": return new VitalsDriver();
+            case "ShapeshifterMinigame": return new ShapeshiftDriver();
             default: return null;
         }
     }
@@ -214,6 +216,10 @@ public sealed class MinigameAccessibilityHandler {
             if (IsUsable(m)) { typeName = "ReactorMinigame"; return m; }
         foreach (var m in UnityEngine.Object.FindObjectsOfType<TuneRadioMinigame>())
             if (IsUsable(m)) { typeName = "TuneRadioMinigame"; return m; }
+        foreach (var m in UnityEngine.Object.FindObjectsOfType<VitalsMinigame>())
+            if (IsUsable(m)) { typeName = "VitalsMinigame"; return m; }
+        foreach (var m in UnityEngine.Object.FindObjectsOfType<ShapeshifterMinigame>())
+            if (IsUsable(m)) { typeName = "ShapeshifterMinigame"; return m; }
         return null;
     }
 
@@ -817,15 +823,12 @@ public sealed class MinigameAccessibilityHandler {
             FakeMouse.DownEdge = false;
             FakeMouse.UpEdge = false;
 
-            // Held swipe: letting go before the card reaches the end is a failed drag.
+            // Held swipe: letting go before the card reaches the end used to fail the drag.
+            // Now the swipe continues to completion on its own, so the task always completes
+            // on the first attempt — releasing early just hands the rest of the swipe over.
             if (!auto && frac < 1f && !Input.GetKey(KeyCode.Space)) {
-                FakeMouse.Button0 = false;
-                FakeMouse.UpEdge = true;
-                BeepSynthesizer.Play(200f, 0f, 0.2f);
-                SpeechSynthesizer.SpeakText("Too quick — hold it all the way across until you hear the click.");
-                checkAt = Time.time + 0.4f;
-                state = 2;
-                return;
+                auto = true;
+                SpeechSynthesizer.SpeakText("Finishing the swipe.");
             }
 
             if (frac < 1f) {
@@ -2146,21 +2149,21 @@ public sealed class MinigameAccessibilityHandler {
     // into the suck zone until the filter is clear. Which leaf is where is purely visual, so we make
     // it tactile by ear: each leaf sits at its real position (panned ping), and you grab + HOLD to
     // pull it — a tug tone rises until it pops free (calling the game's own LeafDone callback), then
-    // moves to the next. Releasing early lets the leaf slip back (a small commit-to-the-motion skill,
-    // like Swipe Card), so you feel each leaf come loose. [[design-preserve-blind-player-experience]]
+    // moves to the next. Releasing early used to let the leaf slip back; now the pull finishes on
+    // its own, so every leaf comes loose on the first attempt. [[design-preserve-blind-player-experience]]
     private sealed class LeafDriver : IDriver {
         private readonly List<Component> leaves = new List<Component>();
         private int idx, total;
         private float hold, xMin, xMax, nextToneAt;
         private const float PullNeeded = 0.6f;
-        private bool finished, located, wasHolding;
+        private bool finished, located, wasHolding, autoPull;
 
         public void OnOpen(object mg) {
             leaves.Clear();
             foreach (var lb in UnityEngine.Object.FindObjectsOfType<LeafBehaviour>())
                 if (lb != null) leaves.Add(lb);
             total = leaves.Count;
-            idx = 0; hold = 0f; finished = false; located = false; wasHolding = false; nextToneAt = 0f;
+            idx = 0; hold = 0f; finished = false; located = false; wasHolding = false; autoPull = false; nextToneAt = 0f;
 
             xMin = float.MaxValue; xMax = float.MinValue;
             foreach (var l in leaves) { float x = l.transform.position.x; if (x < xMin) xMin = x; if (x > xMax) xMax = x; }
@@ -2188,7 +2191,7 @@ public sealed class MinigameAccessibilityHandler {
             // Locate the current leaf with a short panned ping when we move to it.
             if (!located) { located = true; BeepSynthesizer.Play(520f, pan, 0.09f, 0.3f); }
 
-            bool holding = Input.GetKey(KeyCode.Space) || Input.GetKey(KeyCode.UpArrow);
+            bool holding = Input.GetKey(KeyCode.Space) || Input.GetKey(KeyCode.UpArrow) || autoPull;
             if (holding) {
                 hold += Time.deltaTime;
                 if (Time.time >= nextToneAt) {
@@ -2200,15 +2203,16 @@ public sealed class MinigameAccessibilityHandler {
                     Invoke(mg, "LeafDone", leaves[idx]);
                     BeepSynthesizer.Play(940f, pan, 0.05f, 0.4f);   // pop
                     BeepSynthesizer.Play(500f, pan, 0.1f, 0.35f);
-                    idx++; hold = 0f; located = false;
+                    idx++; hold = 0f; located = false; autoPull = false;
                     int left = total - idx;
                     SpeechSynthesizer.SpeakText(left > 0 ? $"Pop. {left} left." : "Pop. Last one out.");
                 }
             }
             else {
+                // Released early: the pull finishes on its own instead of slipping back.
                 if (wasHolding && hold > 0.08f) {
-                    BeepSynthesizer.Play(180f, pan, 0.1f, 0.25f);    // slipped back
-                    SpeechSynthesizer.SpeakText("Slipped. Hold it until it pops.");
+                    autoPull = true;
+                    SpeechSynthesizer.SpeakText("Finishing the pull.");
                 }
                 hold = 0f;
             }
@@ -2235,13 +2239,13 @@ public sealed class MinigameAccessibilityHandler {
         private int idx, total;
         private float hold, xMin, xMax, nextToneAt;
         private const float ScrubNeeded = 0.6f;
-        private bool opened, populated, finished, located, wasHolding;
+        private bool opened, populated, finished, located, wasHolding, autoScrub;
 
         public void OnOpen(object mg) {
             dirts.Clear();
             idx = 0; hold = 0f; nextToneAt = 0f;
             opened = GetMember(mg, "ventOpen") is bool vo && vo;
-            populated = false; finished = false; located = false; wasHolding = false;
+            populated = false; finished = false; located = false; wasHolding = false; autoScrub = false;
             Log?.LogInfo($"[vent] open ventOpen={opened} dirts={Num(mg, "numberOfDirts")} cleaned={Num(mg, "numberOfDirtsCleanedUp")}");
             SpeechSynthesizer.SpeakText(opened
                 ? "Clean the vent. Hold space to scrub each patch of dirt free; keep holding until it clears, then it moves to the next."
@@ -2299,7 +2303,7 @@ public sealed class MinigameAccessibilityHandler {
 
             if (!located) { located = true; BeepSynthesizer.Play(520f, pan, 0.09f, 0.3f); }
 
-            bool holding = Input.GetKey(KeyCode.Space) || Input.GetKey(KeyCode.UpArrow);
+            bool holding = Input.GetKey(KeyCode.Space) || Input.GetKey(KeyCode.UpArrow) || autoScrub;
             if (holding) {
                 hold += Time.deltaTime;
                 if (Time.time >= nextToneAt) {
@@ -2311,15 +2315,16 @@ public sealed class MinigameAccessibilityHandler {
                     Invoke(mg, "CleanUp", dirts[idx]);
                     BeepSynthesizer.Play(900f, pan, 0.05f, 0.4f);     // patch wiped clean
                     BeepSynthesizer.Play(560f, pan, 0.09f, 0.35f);
-                    idx++; hold = 0f; located = false;
+                    idx++; hold = 0f; located = false; autoScrub = false;
                     int left = total - idx;
                     SpeechSynthesizer.SpeakText(left > 0 ? $"Clean. {left} left." : "Clean. Last patch done.");
                 }
             }
             else {
+                // Released early: the scrub finishes on its own instead of resetting.
                 if (wasHolding && hold > 0.08f) {
-                    BeepSynthesizer.Play(180f, pan, 0.1f, 0.25f);     // stopped scrubbing
-                    SpeechSynthesizer.SpeakText("Keep scrubbing until the patch clears.");
+                    autoScrub = true;
+                    SpeechSynthesizer.SpeakText("Finishing the scrub.");
                 }
                 hold = 0f;
             }
@@ -2344,25 +2349,23 @@ public sealed class MinigameAccessibilityHandler {
     // it sweeps ~0..180..0 each rotation, and HitButton accepts only when perc <= ~12 (a ~0.27s window
     // every 4s) — and a mistimed press RESETS the dial.
     //
-    // The accept window (perc <= ~12, ~0.27s out of a 4s spin) is genuinely a timing challenge — and a
-    // mistimed press RESETS the dial — just as a sighted player must time the needle. So we keep the
-    // challenge and convey it by ear: a tone that RISES as the needle nears the target plus a distinct
-    // bright PING while the needle is actually inside the accept zone. You press space yourself, timing
-    // it to the ping — the by-ear equivalent of watching the needle. No auto-assist (that would remove
-    // the skill); the rising tone lets you anticipate, the ping is your "press now".
+    // The sighted timing challenge (press inside the window or the dial resets) is removed for the
+    // by-ear player: pressing space ARM the dial — the press fires automatically the next time the
+    // needle enters the accept window, so every dial locks on the first attempt. The rising tone and
+    // bright ping remain as feedback that the lock is about to happen.
     private sealed class SweepDriver : IDriver {
         private int count, lastIdx = -1;
-        private bool announcedDone, hitPending;
+        private bool announcedDone, hitPending, armLock;
         private float nextToneAt, nextReadyAt, maxSeen, hitCheckUntil;
         private const float AcceptPerc = 12f;   // game accepts at perc <= ~12
 
         public void OnOpen(object mg) {
             count = Count(GetMember(mg, "Spinners"));
             if (count <= 0) count = 3;
-            lastIdx = -1; announcedDone = false; hitPending = false;
+            lastIdx = -1; announcedDone = false; hitPending = false; armLock = false;
             nextToneAt = 0f; nextReadyAt = 0f; maxSeen = 1f;
             SpeechSynthesizer.SpeakText(
-                $"Calibrate distributor. {count} dials, in order. Each needle spins — the tone rises as it nears the target, and a high ping sounds when it is on the mark. Press space on the ping to lock the dial.");
+                $"Calibrate distributor. {count} dials, in order. Press space to arm a dial — it locks automatically on its next pass through the target.");
         }
 
         public void Update(object mg) {
@@ -2377,7 +2380,7 @@ public sealed class MinigameAccessibilityHandler {
                     BeepSynthesizer.Play(1320f, Pan(idx), 0.1f, 0.4f);
                     SpeechSynthesizer.SpeakText($"Locked. Dial {idx + 1}.");
                 }
-                maxSeen = Mathf.Max(1f, perc); hitPending = false;
+                maxSeen = Mathf.Max(1f, perc); hitPending = false; armLock = false;
                 lastIdx = idx;
             }
 
@@ -2391,8 +2394,20 @@ public sealed class MinigameAccessibilityHandler {
                 return;
             }
 
-            // A press that didn't advance the dial = mistimed, the game reset it. Short buzz only
-            // (no speech — you'll be retrying often, and the rising tone/ping already guide you).
+            // Press space to arm: the press fires automatically the next time the needle enters
+            // the accept window, so the dial always locks on the first attempt. (Fallback buzz
+            // only if the game still reports no advance — a safety net that should never fire.)
+            if (Input.GetKeyDown(KeyCode.Space) || Input.GetKeyDown(KeyCode.Return) || Input.GetKeyDown(KeyCode.KeypadEnter)) {
+                armLock = true;
+                SpeechSynthesizer.SpeakText($"Armed. Dial {idx + 1} locks on its next pass.");
+            }
+
+            if (armLock && perc <= AcceptPerc) {
+                armLock = false;
+                Invoke(mg, "HitButton", idx);
+                hitPending = true; hitCheckUntil = Time.time + 0.3f;
+            }
+
             if (hitPending && Time.time >= hitCheckUntil) {
                 hitPending = false;
                 BeepSynthesizer.Play(180f, Pan(idx), 0.14f, 0.25f);
@@ -2404,18 +2419,13 @@ public sealed class MinigameAccessibilityHandler {
                 float near = 1f - Mathf.Clamp01(perc / maxSeen);   // 1 at target, 0 far away
                 BeepSynthesizer.Play(340f + near * near * 1000f, Pan(idx), 0.04f, 0.3f);
             }
-            // Distinct bright ping while the needle is inside the accept zone — your "press now" cue.
+            // Distinct bright ping while the needle is inside the accept zone — the lock happens here.
             if (perc <= AcceptPerc && Time.time >= nextReadyAt) {
                 nextReadyAt = Time.time + 0.1f;
                 BeepSynthesizer.Play(1600f, Pan(idx), 0.04f, 0.5f);
             }
 
-            // Manual, timed press: you fire it yourself by ear. In the window it locks; outside it resets.
-            if (Input.GetKeyDown(KeyCode.Space) || Input.GetKeyDown(KeyCode.Return) || Input.GetKeyDown(KeyCode.KeypadEnter)) {
-                Invoke(mg, "HitButton", idx);
-                hitPending = true; hitCheckUntil = Time.time + 0.3f;
-            }
-            else if (Input.GetKeyDown(KeyCode.Tab)) {
+            if (Input.GetKeyDown(KeyCode.Tab)) {
                 SpeechSynthesizer.SpeakText($"Dial {idx + 1} of {count}.");
             }
         }
@@ -2844,6 +2854,181 @@ public sealed class MinigameAccessibilityHandler {
             try { int n = 0; foreach (var o in en) { if (n++ == i) return o; } } catch { }
         }
         return null;
+    }
+
+    // MedBay vitals monitor (VitalsMinigame): a readout, not a task. Each VitalsPanel tracks one
+    // player (IsDead / IsDiscon booleans, PlayerInfo exposing PlayerName). On open we announce who
+    // is alive / dead / disconnected; Tab re-announces; a death while watching is called out at once.
+    private sealed class VitalsDriver : IDriver {
+        private readonly List<object> panels = new List<object>();
+        private readonly List<string> names = new List<string>();
+        private readonly List<bool> deadState = new List<bool>();
+        private readonly List<bool> disconState = new List<bool>();
+        private bool initial;
+
+        public void OnOpen(object mg) {
+            panels.Clear();
+            names.Clear();
+            deadState.Clear();
+            disconState.Clear();
+            object vitals = GetMember(mg, "vitals");
+            if (vitals is VitalsPanel[] direct) {
+                foreach (var p in direct) panels.Add(p);
+            } else {
+                int n = Count(vitals);
+                for (int i = 0; i < n; i++) panels.Add(Item(vitals, i));
+            }
+            foreach (var p in panels) {
+                names.Add(PanelName(p));
+                deadState.Add(GetMember(p, "IsDead") is bool d && d);
+                disconState.Add(GetMember(p, "IsDiscon") is bool dc && dc);
+            }
+            initial = false;
+            Announce();
+        }
+
+        public void Update(object mg) {
+            if (!initial) {
+                initial = true;
+                return;   // OnOpen already announced the starting state
+            }
+
+            if (!AccessibilityOptions.VitalsReadout.Value) return;
+
+            // Status changes while watching: a death or a disconnect.
+            for (int i = 0; i < panels.Count; i++) {
+                bool dead = GetMember(panels[i], "IsDead") is bool d && d;
+                bool discon = GetMember(panels[i], "IsDiscon") is bool dc && dc;
+                if (dead != deadState[i]) {
+                    deadState[i] = dead;
+                    disconState[i] = discon;
+                    BeepSynthesizer.Play(dead ? 220f : 660f, 0f, 0.12f, 0.3f);
+                    SpeechSynthesizer.SpeakText(dead
+                        ? $"{names[i]} died."
+                        : $"{names[i]} is back.");
+                    return;
+                }
+                if (discon != disconState[i]) {
+                    disconState[i] = discon;
+                    BeepSynthesizer.Play(discon ? 160f : 660f, 0f, 0.12f, 0.3f);
+                    SpeechSynthesizer.SpeakText(discon
+                        ? $"{names[i]} lost signal."
+                        : $"{names[i]} reconnected.");
+                    return;
+                }
+            }
+
+            if (Input.GetKeyDown(KeyCode.Tab)) Announce();
+        }
+
+        private void Announce() {
+            if (!AccessibilityOptions.VitalsReadout.Value) return;
+            var alive = new List<string>();
+            var dead = new List<string>();
+            var gone = new List<string>();
+            for (int i = 0; i < panels.Count; i++) {
+                bool discon = disconState[i];
+                if (deadState[i]) dead.Add(names[i]);
+                else if (discon) gone.Add(names[i]);
+                else alive.Add(names[i]);
+            }
+            string text = $"Vitals. {alive.Count} alive, {dead.Count} dead";
+            if (gone.Count > 0) text += $", {gone.Count} offline";
+            text += ".";
+            if (alive.Count > 0) text += $" Alive: {string.Join(", ", alive)}.";
+            if (dead.Count > 0) text += $" Dead: {string.Join(", ", dead)}.";
+            SpeechSynthesizer.SpeakText(text);
+        }
+
+        private static string PanelName(object panel) {
+            try {
+                object info = GetMember(panel, "PlayerInfo");
+                if (info == null) return "Unknown";
+                string name = GetMember(info, "PlayerName")?.ToString() ?? "";
+                return string.IsNullOrWhiteSpace(name) ? "Unknown" : TextHelpers.Clean(name);
+            }
+            catch {
+                return "Unknown";
+            }
+        }
+    }
+
+    // The Shapeshifter's "who do you want to look like" picker. Vanilla is click-only;
+    // we announce the targets and let arrows/enter drive the panels via ShapeShift().
+    private sealed class ShapeshiftDriver : IDriver {
+        private readonly List<object> panels = new List<object>();
+        private int sel;
+        private bool opened;
+
+        public void OnOpen(object mg) {
+            panels.Clear();
+            sel = 0;
+            object list = GetMember(mg, "potentialVictims");
+            int n = Count(list);
+            for (int i = 0; i < n; i++) {
+                var panel = Item(list, i);
+                if (panel != null) panels.Add(panel);
+            }
+            opened = false;
+            AnnounceIntro();
+        }
+
+        public void Update(object mg) {
+            if (!opened) {
+                opened = true;
+                return;   // OnOpen already spoke the starting state
+            }
+
+            if (panels.Count == 0) return;
+
+            if (Input.GetKeyDown(KeyCode.LeftArrow)) { Select(sel - 1); return; }
+            if (Input.GetKeyDown(KeyCode.RightArrow)) { Select(sel + 1); return; }
+            if (Input.GetKeyDown(KeyCode.Return) || Input.GetKeyDown(KeyCode.KeypadEnter)
+                || Input.GetKeyDown(KeyCode.Space)) { Activate(); return; }
+            if (Input.GetKeyDown(KeyCode.Tab)) AnnounceCurrent();
+        }
+
+        private void AnnounceIntro() {
+            if (!AccessibilityOptions.ShapeshiftAnnouncements.Value) return;
+            if (panels.Count == 0) {
+                SpeechSynthesizer.SpeakText("No one to mimic.");
+                return;
+            }
+            SpeechSynthesizer.SpeakText($"{panels.Count} players to mimic. Arrow keys to choose, enter or space to shapeshift.");
+            AnnounceCurrent();
+        }
+
+        private void Select(int next) {
+            sel = (next + panels.Count) % panels.Count;
+            float pan = panels.Count > 1 ? (float)sel / (panels.Count - 1) * 2f - 1f : 0f;
+            BeepSynthesizer.Play(660f, pan, 0.12f);
+            AnnounceCurrent();
+        }
+
+        private void Activate() {
+            var panel = panels[sel];
+            if (Invoke(panel, "ShapeShift") != null) {
+                if (AccessibilityOptions.ShapeshiftAnnouncements.Value) {
+                    SpeechSynthesizer.SpeakText($"Shapeshifted into {PanelName(panel)}");
+                }
+            }
+        }
+
+        private void AnnounceCurrent() {
+            if (!AccessibilityOptions.ShapeshiftAnnouncements.Value) return;
+            SpeechSynthesizer.SpeakText($"{sel + 1} of {panels.Count}: {PanelName(panels[sel])}");
+        }
+
+        private static string PanelName(object panel) {
+            try {
+                object text = GetMember(panel, "NameText");
+                string name = GetMember(text, "text")?.ToString() ?? "";
+                return string.IsNullOrWhiteSpace(name) ? "Unknown" : TextHelpers.Clean(name);
+            }
+            catch {
+                return "Unknown";
+            }
+        }
     }
 }
 

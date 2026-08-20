@@ -73,6 +73,9 @@ public partial class AmongUsAccessibilityModPlugin : BasePlugin {
                    $"Task={TaskDetectionKey.Value}, Body={BodyDetectionKey.Value}, Player={PlayerDetectionKey.Value}, " +
                    $"AutoTask={AutoTaskKey.Value}, Debug={DebugKey.Value}");
 
+        // Bind the announcement toggles so handlers can gate on them.
+        AccessibilityOptions.Bind(Config);
+
         // Initialize core handlers
         uiHandler = new UIAccessibilityHandler(
             Log,
@@ -132,6 +135,30 @@ public partial class AmongUsAccessibilityModPlugin : BasePlugin {
 
         Log.LogInfo("Among Us Accessibility Mod loaded successfully!");
     }
+
+    // Spoken on F1: the full keybind list, so no-one has to memorise or look up the keys.
+    public void AnnounceKeybinds() {
+        var parts = new System.Collections.Generic.List<string> {
+            $"Next button: {NextButtonKey.Value}",
+            $"Previous button: {PreviousButtonKey.Value}",
+            $"Activate: {ActivateButtonKey.Value}",
+            $"Scan surroundings: {ScanSurroundingsKey.Value}",
+            $"Nearest task: {TaskDetectionKey.Value}",
+            $"Nearest body: {BodyDetectionKey.Value}",
+            $"Players in room: {PlayerDetectionKey.Value}",
+            $"Auto task: {AutoTaskKey.Value}",
+            $"Status: {HudStatusKey.Value}",
+            $"Chat: {ChatKey.Value}",
+            $"Sabotage map: {SabotageMapKey.Value}",
+            $"Pause menu: {PauseMenuKey.Value}",
+            $"Vent or spectate: {AccessibilityOptions.VentKey.Value}",
+            $"Keybind help: {AccessibilityOptions.HelpKey.Value}",
+            $"Mute: {AccessibilityOptions.MuteKey.Value}",
+            "Control comma: repeat previous announcement",
+            "Control period: repeat next announcement"
+        };
+        SpeechSynthesizer.SpeakText("Keybinds. " + string.Join(". ", parts) + ".");
+    }
 }
 
 // Patches the ControllerManager to handle UI accessibility features
@@ -148,6 +175,46 @@ public static class ControllerManagerPatch {
         }
         catch (System.Exception e) {
             plugin.Log.LogWarning($"End game accessibility update failed: {e.Message}");
+        }
+
+        // Re-speak past announcements (Ctrl+, previous / Ctrl+. next) — works everywhere,
+        // including menus and minigames, so it never fights a driver for its keys.
+        try {
+            bool ctrl = Input.GetKey(KeyCode.LeftControl) || Input.GetKey(KeyCode.RightControl);
+            if (ctrl && Input.GetKeyDown(KeyCode.Comma)) SpeechSynthesizer.SpeakPrevious();
+            if (ctrl && Input.GetKeyDown(KeyCode.Period)) SpeechSynthesizer.SpeakNext();
+        }
+        catch (System.Exception e) {
+            plugin.Log.LogWarning($"Speech history failed: {e.Message}");
+        }
+
+        // Keybind help (F1) and temporary mute (F2) work in every screen.
+        try {
+            if (AccessibilityOptions.HelpKey != null && Input.GetKeyDown(AccessibilityOptions.HelpKey.Value)) {
+                plugin.AnnounceKeybinds();
+            }
+            if (AccessibilityOptions.MuteKey != null && Input.GetKeyDown(AccessibilityOptions.MuteKey.Value)) {
+                AccessibilityOptions.ToggleMute();
+            }
+        }
+        catch (System.Exception e) {
+            plugin.Log.LogWarning($"Keybind help / mute failed: {e.Message}");
+        }
+
+        // Announce quick-chat menu navigation (announcements only, never consumes keys).
+        try {
+            QuickChatAccessibility.Poll();
+        }
+        catch (System.Exception e) {
+            plugin.Log.LogWarning($"Quick chat accessibility failed: {e.Message}");
+        }
+
+        // Lobby readout: players, settings, and the start countdown.
+        try {
+            LobbyAccessibility.Poll();
+        }
+        catch (System.Exception e) {
+            plugin.Log.LogWarning($"Lobby accessibility failed: {e.Message}");
         }
 
         try {
@@ -178,6 +245,24 @@ public static class ControllerManagerPatch {
         }
         catch (System.Exception e) {
             plugin.Log.LogWarning($"Minigame accessibility update failed: {e.Message}");
+        }
+
+        // Vent navigation: while inside a vent the menu owns the keys and consumes the frame.
+        try {
+            if (VentAccessibility.Poll()) {
+                return;
+            }
+        }
+        catch (System.Exception e) {
+            plugin.Log.LogWarning($"Vent accessibility failed: {e.Message}");
+        }
+
+        // Ghost spectate: while dead, the vent key cycles living players to follow.
+        try {
+            GhostSpectate.Poll();
+        }
+        catch (System.Exception e) {
+            plugin.Log.LogWarning($"Ghost spectate failed: {e.Message}");
         }
 
         try {
@@ -259,12 +344,38 @@ public static class ReportDeadBodyPatch {
     }
 }
 
+// Reads MeetingHud.state via reflection. The member is a field in some game builds and
+// a property in others; a direct access compiles to a getter call that can fail to
+// resolve at JIT time, which no try/catch inside the caller can catch.
+internal static class MeetingStateReader {
+    public static int? GetState(MeetingHud meeting) {
+        if (meeting == null) return null;
+
+        try {
+            const System.Reflection.BindingFlags flags =
+                System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic;
+            var prop = typeof(MeetingHud).GetProperty("state", flags);
+            if (prop != null && prop.GetIndexParameters().Length == 0) {
+                return System.Convert.ToInt32(prop.GetValue(meeting));
+            }
+
+            var field = typeof(MeetingHud).GetField("state", flags);
+            return field == null ? null : System.Convert.ToInt32(field.GetValue(meeting));
+        }
+        catch {
+            return null;
+        }
+    }
+}
+
 // Patches MeetingHud to announce when meetings start, including who called it and why.
 [HarmonyPatch(typeof(MeetingHud), nameof(MeetingHud.Start))]
 public static class MeetingAnnouncementsPatch {
     public static void Postfix(MeetingHud __instance) {
         MeetingPhaseTransitionPatch.Reset();
-        if (__instance == null || __instance.state != MeetingHud.VoteStates.Discussion) return;
+        MeetingAccessibility.OnMeetingStarted(__instance);
+        if (!AccessibilityOptions.MeetingStart.Value) return;
+        if (MeetingStateReader.GetState(__instance) != (int)MeetingHud.VoteStates.Discussion) return;
 
         string context;
         if (MeetingContext.IsEmergency) {
@@ -298,12 +409,20 @@ public static class MeetingPhaseTransitionPatch {
     }
 
     public static void Postfix(MeetingHud __instance) {
-        if (__instance == null || announced) return;
-        if (__instance.state == MeetingHud.VoteStates.Discussion) {
+        if (__instance == null) return;
+
+        // Per-frame meeting extras: vote lock-in, countdown, results.
+        MeetingAccessibility.Poll(__instance);
+        if (announced) return;
+
+        if (MeetingStateReader.GetState(__instance) == (int)MeetingHud.VoteStates.Discussion) {
             seenDiscussion = true;
         } else if (seenDiscussion) {
             announced = true;
-            SpeechSynthesizer.SpeakText("Voting phase. Cast your vote.");
+            if (AccessibilityOptions.VotingPhase.Value) {
+                SpeechSynthesizer.SpeakText("Voting phase. Cast your vote.");
+            }
+            MeetingAccessibility.BeginVoteTracking(__instance);
         }
     }
 }

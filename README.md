@@ -25,7 +25,7 @@ Download `AmongUsAccessibilityMod-v1.1.0.zip` from the
 
 1. Find your Among Us game folder (Steam: right-click Among Us -> Manage -> Browse local files).
 2. Copy **everything inside** the `AmongUsAccessibilityMod` folder into your Among Us game folder (so `winhttp.dll` lands next to `Among Us.exe`). Merge folders if asked.
-3. Launch the game once, reach the main menu, close it, then launch again. The mod announces itself and reads out its controls.
+3. Launch the game once, reach the main menu, close it, then launch again. The mod announces itself and reads out its controls (press **F1** any time for the full keybind list).
 
 Full instructions are also inside the zip (`README.txt`).
 
@@ -54,7 +54,7 @@ Or use the Cake build (`build.cake`) with `dotnet run --project build`.
 
 ## Controls
 
-Press **H** for a status read-out and **B** for the sabotage map. The mod speaks all of its outputs through Tolk / NVDA so no extra screen reader setup is needed.
+Press **H** for a status read-out and **B** for the sabotage map. Press **F1** to hear the full keybind list at any time. The mod speaks all of its outputs through Tolk / NVDA so no extra screen reader setup is needed.
 
 ## License
 

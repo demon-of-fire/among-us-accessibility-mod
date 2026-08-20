@@ -22,6 +22,8 @@ public sealed class GameplayAccessibilityHandler {
     private bool playerKeyHeld;
     private bool autoTaskKeyHeld;
     private bool hudStatusKeyHeld;
+    private bool wasDead;
+    private int lastTaskBarPct = -1;
 
 
     public GameplayAccessibilityHandler(
@@ -39,6 +41,18 @@ public sealed class GameplayAccessibilityHandler {
 
     public void HandleUpdate(PlayerControl player) {
         if (player == null || !player.AmOwner) return;
+
+        // Announce your own death the moment it happens (edge-triggered; resets itself
+        // on the next game when the player comes back alive).
+        bool dead = IsPlayerDead(player);
+        if (dead && !wasDead && AccessibilityOptions.OwnDeath.Value) {
+            SpeechSynthesizer.SpeakText("You died.");
+        }
+        wasDead = dead;
+
+        // Call out game-wide task bar milestones so a blind crewmate knows how close
+        // the team is to finishing (everyone sees the vanilla bar, so no role check).
+        TrackTaskBarProgress();
 
         // Advance any task being performed, regardless of input focus.
         UpdatePendingTask(player);
@@ -395,6 +409,79 @@ public sealed class GameplayAccessibilityHandler {
         }
         catch {
             return (0, 0);
+        }
+    }
+
+    // GameData.Instance is shared client-side: TotalTasks/CompletedTasks are the
+    // exact numbers the vanilla task bar renders.
+    private static readonly int[] taskBarMilestones = { 100, 75, 50 };
+
+    private void TrackTaskBarProgress() {
+        if (!AccessibilityOptions.TaskBarCallouts.Value) return;
+        try {
+            var gameData = GetStatic("GameData", "Instance");
+            if (gameData == null) return;
+
+            int total = GetIntMember(gameData, "TotalTasks");
+            int done = GetIntMember(gameData, "CompletedTasks");
+            if (total <= 0) return;
+
+            int pct = (int)(done * 100f / total);
+            if (pct == lastTaskBarPct) return;
+
+            if (pct < lastTaskBarPct) {
+                // A fresh game resets the bar — re-arm the milestones.
+                lastTaskBarPct = -1;
+            }
+            else {
+                foreach (int m in taskBarMilestones) {
+                    if (pct >= m && lastTaskBarPct < m) {
+                        SpeechSynthesizer.SpeakText(m == 100 ? "All tasks done." : $"Tasks are {m} percent done");
+                        break;
+                    }
+                }
+            }
+            lastTaskBarPct = pct;
+        }
+        catch {
+        }
+    }
+
+    private static int GetIntMember(object source, string memberName) {
+        var v = GetInstanceMemberValue(source, memberName);
+        try {
+            if (v is int i) return i;
+            return v == null ? 0 : Convert.ToInt32(v);
+        }
+        catch {
+            return 0;
+        }
+    }
+
+    // Static member read (property first, then field) by type name, so we never
+    // need a compile-time reference to a game assembly type.
+    private static object GetStatic(string typeName, string memberName) {
+        try {
+            var type = System.AppDomain.CurrentDomain.GetAssemblies()
+                .SelectMany(a => {
+                    try { return new[] { a.GetType(typeName) }; }
+                    catch { return Array.Empty<Type>(); }
+                })
+                .FirstOrDefault(t => t != null);
+            if (type == null) return null;
+
+            const BindingFlags flags = BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic;
+            var property = type.GetProperty(memberName, flags);
+            if (property != null) {
+                try { return property.GetValue(null); } catch { }
+            }
+            var field = type.GetField(memberName, flags);
+            if (field == null) return null;
+            try { return field.GetValue(null); } catch { }
+            return null;
+        }
+        catch {
+            return null;
         }
     }
 

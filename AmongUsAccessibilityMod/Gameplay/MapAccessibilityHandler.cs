@@ -15,6 +15,7 @@ public sealed class MapAccessibilityHandler {
     private readonly Dictionary<MapRoom, string> roomNames = new();
     private Component currentSelection;
     private bool mapWasOpen;
+    private bool adminOverlayWasActive;
 
     public MapAccessibilityHandler(ManualLogSource log, ConfigEntry<KeyCode> sabotageMapKey) {
         logger = log;
@@ -55,8 +56,22 @@ public sealed class MapAccessibilityHandler {
         if (map == null || !map.IsOpen) {
             mapWasOpen = false;
             currentSelection = null;
+            adminOverlayWasActive = false;
             return false;
         }
+
+        // Admin table: while the local player stands at the table, the open map shows the count
+        // overlay (how many players are in each room). Read it out on open and on Tab.
+        var adminOverlay = GetInstanceMemberValue(map, "countOverlay") as MapCountOverlay;
+        if (adminOverlay != null && adminOverlay.isActiveAndEnabled) {
+            if (AccessibilityOptions.AdminTableReadout.Value) {
+                bool newly = !adminOverlayWasActive;
+                adminOverlayWasActive = true;
+                if (newly || Input.GetKeyDown(KeyCode.Tab)) AnnounceCounts(adminOverlay);
+            }
+            return true;
+        }
+        adminOverlayWasActive = false;
 
         // infectedOverlay / rooms / allButtons are PROPERTIES at runtime (fields only in GameLibs), so
         // read them property-first via reflection. Sabotage map is impostor/freeplay only.
@@ -137,6 +152,32 @@ public sealed class MapAccessibilityHandler {
         catch (Exception e) {
             logger.LogWarning($"Task list failed: {e.Message}");
             SpeechSynthesizer.SpeakText("Task list not available.");
+        }
+    }
+
+    // Reads out the admin-table count overlay: for every room with players, "Room N". The
+    // per-room count is the number of pooled player icons (myIcons) currently shown there.
+    private void AnnounceCounts(MapCountOverlay overlay) {
+        try {
+            var areas = ToComponents(GetInstanceMemberValue(overlay, "CountAreas"), false);
+            var parts = new List<string>();
+            int total = 0;
+            foreach (var area in areas) {
+                int n = ListCount(GetInstanceMemberValue(area, "myIcons"));
+                if (n <= 0) continue;
+                total += n;
+                string room = RoomName(GetInstanceMemberValue(area, "RoomType")?.ToString());
+                parts.Add(string.IsNullOrEmpty(room) ? $"{n} players somewhere" : $"{room} {n}");
+            }
+
+            if (parts.Count == 0) {
+                SpeechSynthesizer.SpeakText("Admin table. No players detected.");
+                return;
+            }
+            SpeechSynthesizer.SpeakText($"Admin table. {total} players: " + string.Join(", ", parts) + ".");
+        }
+        catch (Exception e) {
+            logger.LogWarning($"Admin table readout failed: {e.Message}");
         }
     }
 

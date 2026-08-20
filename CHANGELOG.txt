@@ -1,17 +1,115 @@
 Among Us Accessibility Mod — Changelog
 
 =====================================================================
-v1.1.0 (2026-08-20) — Folder package install
+v1.1.0 (2026-08-20)
 =====================================================================
   - New release package: BepInEx 6.0.0-be.785 (IL2CPP x64) is now bundled
     with the mod pre-installed, so installing is just: copy the contents
     of the AmongUsAccessibilityMod folder into your Among Us folder,
-    launch once, relaunch, done.
+    launch once, relaunch, done. No more manual BepInEx setup.
   - The standalone plugin DLL (Among.Us.Accessibility.Mod.dll) is still
     published for players who already run BepInEx 6.
-  - No gameplay or accessibility changes in this release.
 
-Changes since the build shared on 2026-06-02. (Dated 2026-06-05.)
+NEW KEYS
+=====================================================================
+  V  — Impostor/Engineer: locate the nearest vent (direction + distance).
+       While inside a vent, Left/Right pick the side destinations, Up/
+       Enter/Space the centre one, Escape climbs out, Tab re-announces.
+       While dead: cycle spectate targets (ghost spectate, below).
+  F1 — Speak the FULL keybind list, so no-one has to memorise or look
+       up the keys.
+  F2 — Mute / unmute all announcements for 30 seconds (F2 again turns
+       them back on).
+  Ctrl+, / Ctrl+. — Repeat the previous / next announcement from a
+       history of everything spoken this session (50 entries).
+
+EVERY ANNOUNCEMENT IS NOW CONFIGURABLE
+=====================================================================
+  New BepInEx config file section (BepInEx\config\
+  greenbean.amongusaccessibilitymod.cfg, [Announcements]): 19 toggles,
+  one per announcement type — meeting start/roster/voting/vote lock-in/
+  countdown/results/progress, kill-cooldown callouts, own death,
+  vitals, admin table, quick chat, witness announcements, vent
+  callouts, sabotage countdowns, task-bar callouts, spectate callouts,
+  shapeshift picker, and the lobby readout. Turn any of them off
+  without touching code.
+
+LOBBY READOUT (new)
+=====================================================================
+  When the lobby appears (and whenever the player count changes) the
+  mod speaks who is present, the host's settings (map, impostor count,
+  task counts), and calls out the final start countdown: "Game
+  starting in 5... 4... 3... 2... 1."
+
+MEETING PHASE ANNOUNCEMENTS (new)
+=====================================================================
+  - Roster — at meeting start: how many players, who is alive and who
+    is dead.
+  - Vote lock-in — "Vote locked in for {name}" the moment your vote is
+    confirmed.
+  - Countdown — time left to vote at 10 / 5 / 3 / 1 seconds.
+  - Vote progress — "N of M votes cast" as players vote.
+  - Results — after voting: how many votes each player (or Skip)
+    received, plus missed / didn't-vote counts.
+
+GHOST SPECTATE (new)
+=====================================================================
+  The vanilla game has no spectate UI on PC, so while you are dead the
+  V key cycles through the living players: the ghost follows them, the
+  camera moves with them, and the mod announces who you are following
+  and whenever they change rooms (with a directional beep).
+
+VENT ACCESSIBILITY (new)
+=====================================================================
+  The vanilla vent menu is click-only. Now: V locates the nearest vent
+  by ear; inside a vent the destinations are announced by room name
+  and driven with the arrow keys / Enter / Escape.
+
+QUICK CHAT ACCESSIBILITY (new)
+=====================================================================
+  When the quick-chat wheel opens, the current menu and its options are
+  announced; moving to a submenu or pressing Tab re-announces it.
+
+NEW MINIGAME SUPPORT
+=====================================================================
+  - Vitals monitor (MedBay) — read out who is alive / dead / offline,
+    and call out deaths and disconnects live while you watch (Tab
+    re-announces).
+  - Shapeshifter picker — the "who do you want to look like" screen was
+    click-only; arrows choose a target (panned beep), Enter/Space
+    shapeshifts, and selections are announced.
+
+EASIER TASKS (no more unfair by-ear fails)
+=====================================================================
+  - Swipe Card — releasing early no longer fails the swipe; it now
+    finishes on its own ("Finishing the swipe").
+  - Clean O2 Filter / Clean Vents — releasing early no longer lets the
+    leaf/dirt slip back; the pull finishes automatically.
+  - Calibrate Distributor — press Space to ARM a dial; it locks itself
+    on its next pass through the target, so the invisible timing
+    challenge is gone (the rising tone and ping remain as feedback).
+
+GAME-WIDE CALLOUTS
+=====================================================================
+  - Task bar milestones — "Tasks are 50/75 percent done", "All tasks
+    done" (from the real task bar numbers, so it is always accurate).
+  - Kill cooldown — "Kill in 15/10/5/3 seconds" as the timer runs down.
+  - Sabotage countdowns — "Reactors melt in 30/10/5/3 seconds" etc. for
+    timed sabotages.
+  - Own death — "You died." the instant it happens.
+
+FIXES
+=====================================================================
+  - Voting UI reads player IDs via reflection only (property-first,
+    then field), fixing a crash that could occur on some game builds
+    when reading vote targets.
+  - All new state is read via the project's reflection helpers so it
+    works across both the pinned GameLibs and the live runtime.
+
+
+=====================================================================
+v1.0.0 — changes since the build shared on 2026-06-02. (Dated 2026-06-05.)
+=====================================================================
 
 Design principle throughout: PRESERVE THE EXPERIENCE for a blind player. Rather than
 auto-completing things, each feature is made genuinely playable by ear — navigation

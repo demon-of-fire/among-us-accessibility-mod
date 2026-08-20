@@ -21,6 +21,12 @@ public class SabotageAccessibilityHandler {
     // once on start and once on resolve rather than every frame.
     private readonly HashSet<SystemTypes> active = new();
 
+    // Last countdown second we spoke a milestone for each active timed sabotage,
+    // so "Reactors melt in 10" isn't repeated every tick.
+    private readonly Dictionary<SystemTypes, int> lastMilestone = new();
+
+    private static readonly int[] countdownMilestones = { 30, 10, 5, 3, 1 };
+
     private struct Watch {
         public SystemTypes Type;
         public string Onset;     // spoken when the sabotage begins
@@ -60,6 +66,7 @@ public class SabotageAccessibilityHandler {
             // Left the match / between games — drop tracked state so a fresh game
             // re-announces cleanly.
             if (active.Count > 0) active.Clear();
+            lastMilestone.Clear();
             return;
         }
 
@@ -91,7 +98,30 @@ public class SabotageAccessibilityHandler {
                 SpeechSynthesizer.SpeakText(line);
             } else if (!isActive && wasActive) {
                 active.Remove(w.Type);
+                lastMilestone.Remove(w.Type);
                 SpeechSynthesizer.SpeakText(w.Fixed);
+            }
+
+            // While a timed sabotage runs, call out countdown milestones so a blind
+            // player knows how much time remains without opening the map.
+            if (isActive && w.HasCountdown && AccessibilityOptions.SabotageCountdowns.Value) {
+                float? secs = ReadFloat(system, "Countdown");
+                if (secs.HasValue && secs.Value > 0f && secs.Value < 1000f) {
+                    int ceil = (int)Math.Ceiling(secs.Value);
+                    if (!lastMilestone.TryGetValue(w.Type, out int last)) {
+                        // Onset already spoke the starting time; just record where we are.
+                        lastMilestone[w.Type] = ceil;
+                    }
+                    else if (ceil < last) {
+                        lastMilestone[w.Type] = ceil;
+                        foreach (int m in countdownMilestones) {
+                            if (ceil <= m && last > m) {
+                                SpeechSynthesizer.SpeakText($"{w.Onset} in {m} seconds");
+                                break;
+                            }
+                        }
+                    }
+                }
             }
         }
     }
@@ -117,8 +147,9 @@ public class SabotageAccessibilityHandler {
 
     private static float? ReadFloat(object obj, string name) {
         try {
-            var p = obj.GetType().GetProperty(name, BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
-            var v = p?.GetValue(obj);
+            const BindingFlags flags = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
+            var v = obj.GetType().GetProperty(name, flags)?.GetValue(obj)
+                 ?? obj.GetType().GetField(name, flags)?.GetValue(obj);
             if (v is float f) return f;
             if (v is double d) return (float)d;
         } catch {
